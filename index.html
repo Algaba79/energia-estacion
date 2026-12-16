@@ -1,0 +1,142 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <title>Energía de una estación aislada · A19</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <link rel="manifest" href="manifest.json">
+  <link rel="icon" href="icon.svg">
+  <meta name="theme-color" content="#13294B">
+  <style>
+    :root { --azul: #13294B; --ambar: #F2B134; --fondo: #F7F9FC; --texto: #1E293B; }
+    * { box-sizing: border-box; font-family: system-ui, -apple-system, sans-serif; }
+    body { margin: 0; background: var(--fondo); color: var(--texto); padding: 16px; }
+    .contenedor { max-width: 640px; margin: 0 auto; }
+    header { background: var(--azul); color: #fff; padding: 18px; border-radius: 14px; margin-bottom: 16px; }
+    header h1 { margin: 0 0 4px; font-size: 1.25rem; }
+    header p { margin: 0; font-size: 0.85rem; color: #CBD5E1; }
+    .tarjeta { background: #fff; border-radius: 12px; padding: 16px; margin-bottom: 14px;
+               box-shadow: 0 2px 8px rgba(19,41,75,0.08); }
+    .tarjeta h2 { margin: 0 0 12px; font-size: 1.05rem; color: var(--azul); border-bottom: 2px solid var(--ambar); padding-bottom: 4px; }
+    .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+    label { display: flex; flex-direction: column; font-size: 0.82rem; font-weight: 600; gap: 4px; }
+    input { padding: 9px; border: 1px solid #CBD5E1; border-radius: 8px; font-size: 0.95rem; }
+    button { width: 100%; background: var(--azul); color: #fff; border: none; padding: 13px;
+             border-radius: 10px; font-size: 1rem; font-weight: 700; cursor: pointer; margin-bottom: 14px; }
+    button:active { opacity: 0.9; }
+    .res-item { display: flex; justify-content: space-between; padding: 7px 0; border-bottom: 1px solid #E2E8F0; font-size: 0.92rem; }
+    .res-item strong { color: var(--azul); }
+    @media (max-width: 480px) { .grid { grid-template-columns: 1fr; } }
+  </style>
+</head>
+<body>
+  <div class="contenedor">
+    <header>
+      <h1>Dimensionado Estación Aislada</h1>
+      <p>Sistemas de Radiocomunicaciones · Actividad A19</p>
+    </header>
+
+    <div class="tarjeta">
+      <h2>1. Datos de consumo y recurso solar</h2>
+      <div class="grid">
+        <label>Consumo diario (kWh/día)<input type="number" id="consumo" value="24" step="0.1"></label>
+        <label>Tensión del sistema (V)<input type="number" id="tension" value="48" step="1"></label>
+        <label>HSP peor mes (h/día)<input type="number" id="hsp" value="3" step="0.1"></label>
+        <label>Rendimiento global PR (0-1)<input type="number" id="pr" value="0.75" step="0.01"></label>
+        <label>Potencia por panel (Wp)<input type="number" id="potPanel" value="265" step="5"></label>
+        <label>Paneles instalados (opcional)<input type="number" id="panelesInst" value="20" placeholder="Auto"></label>
+      </div>
+    </div>
+
+    <div class="tarjeta">
+      <h2>2. Datos del banco de baterías</h2>
+      <div class="grid">
+        <label>Días de autonomía objetivo<input type="number" id="diasAut" value="1.5" step="0.5"></label>
+        <label>Profundidad descarga (%)<input type="number" id="descarga" value="50" step="5"></label>
+        <label>Tensión por vaso (V)<input type="number" id="vVaso" value="2" step="1"></label>
+        <label>Capacidad por vaso (Ah)<input type="number" id="ahVaso" value="1500" step="50"></label>
+      </div>
+    </div>
+
+    <button type="button" onclick="actualizarInterfaz()">Calcular dimensionado</button>
+
+    <div class="tarjeta" id="panelResultados">
+      <h2>3. Resultados del cálculo</h2>
+      <div id="salida"></div>
+    </div>
+  </div>
+
+  <script>
+    /**
+     * Calcula el dimensionado del campo solar fotovoltaico.
+     * Separa la lógica matemática de cualquier elemento visual del DOM.
+     */
+    function calcularCampoSolar(consumoKwh, hsp, pr, potPanelWp, panelesInstaladosOpc) {
+      const pPicoKwp = consumoKwh / (hsp * pr);
+      const panelesNecesarios = Math.ceil((pPicoKwp * 1000) / potPanelWp);
+      // Si el usuario indica paneles instalados (ej. 20 en la 7.1), calcula su producción; si no, usa los necesarios
+      const panelesActivos = (panelesInstaladosOpc && panelesInstaladosOpc > 0) ? panelesInstaladosOpc : panelesNecesarios;
+      const pInstaladaKwp = (panelesActivos * potPanelWp) / 1000;
+      const energiaProducidaKwh = pInstaladaKwp * hsp * pr;
+      const porcentajeCubierto = (energiaProducidaKwh / consumoKwh) * 100;
+
+      return { pPicoKwp, panelesNecesarios, panelesActivos, pInstaladaKwp, energiaProducidaKwh, porcentajeCubierto };
+    }
+
+    /**
+     * Calcula la capacidad y configuración serie-paralelo del banco de baterías.
+     * Aplica redondeo hacia arriba (Math.ceil) en vasos en serie y ramas en paralelo.
+     */
+    function calcularBancoBaterias(consumoKwh, tensionV, diasObjetivo, descargaPct, vVaso, ahVaso) {
+      const dod = descargaPct / 100;
+      const capacidadNecesariaAh = (consumoKwh * 1000 * diasObjetivo) / (tensionV * dod);
+      const vasosSerie = Math.ceil(tensionV / vVaso);
+      const ramasParalelo = Math.ceil(capacidadNecesariaAh / ahVaso);
+      const totalVasos = vasosSerie * ramasParalelo;
+
+      const tensionRealV = vasosSerie * vVaso;
+      const capacidadRealAh = ramasParalelo * ahVaso;
+      const energiaBancoKwh = (tensionRealV * capacidadRealAh) / 1000;
+      const autonomiaRealDias = (tensionRealV * capacidadRealAh * dod) / (consumoKwh * 1000);
+
+      return { capacidadNecesariaAh, vasosSerie, ramasParalelo, totalVasos, energiaBancoKwh, autonomiaRealDias };
+    }
+
+    /**
+     * Lee los valores del formulario HTML, invoca las funciones de cálculo
+     * y muestra los resultados formateados en pantalla.
+     */
+    function actualizarInterfaz() {
+      const consumo = parseFloat(document.getElementById("consumo").value);
+      const tension = parseFloat(document.getElementById("tension").value);
+      const hsp = parseFloat(document.getElementById("hsp").value);
+      const pr = parseFloat(document.getElementById("pr").value);
+      const potPanel = parseFloat(document.getElementById("potPanel").value);
+      const panelesInst = parseInt(document.getElementById("panelesInst").value, 10);
+
+      const diasAut = parseFloat(document.getElementById("diasAut").value);
+      const descarga = parseFloat(document.getElementById("descarga").value);
+      const vVaso = parseFloat(document.getElementById("vVaso").value);
+      const ahVaso = parseFloat(document.getElementById("ahVaso").value);
+
+      const solar = calcularCampoSolar(consumo, hsp, pr, potPanel, panelesInst);
+      const bat = calcularBancoBaterias(consumo, tension, diasAut, descarga, vVaso, ahVaso);
+
+      document.getElementById("salida").innerHTML = `
+        <div class="res-item"><span>Potencia pico (100% solar):</span><strong>${solar.pPicoKwp.toFixed(2)} kWp</strong></div>
+        <div class="res-item"><span>Paneles necesarios (100% solar):</span><strong>${solar.panelesNecesarios} paneles</strong></div>
+        <div class="res-item"><span>Potencia instalada (${solar.panelesActivos} paneles):</span><strong>${solar.pInstaladaKwp.toFixed(2)} kWp</strong></div>
+        <div class="res-item"><span>Energía diaria producida:</span><strong>${solar.energiaProducidaKwh.toFixed(3)} kWh/día</strong></div>
+        <div class="res-item"><span>Cobertura solar del consumo:</span><strong>${solar.porcentajeCubierto.toFixed(2)} %</strong></div>
+        <div class="res-item"><span>Capacidad baterías requerida:</span><strong>${bat.capacidadNecesariaAh.toFixed(0)} Ah</strong></div>
+        <div class="res-item"><span>Configuración del banco:</span><strong>${bat.vasosSerie} serie × ${bat.ramasParalelo} paralelo (${bat.totalVasos} vasos)</strong></div>
+        <div class="res-item"><span>Energía total del banco:</span><strong>${bat.energiaBancoKwh.toFixed(2)} kWh</strong></div>
+        <div class="res-item"><span>Autonomía real (al ${descarga}%):</span><strong>${bat.autonomiaRealDias.toFixed(2)} días</strong></div>
+      `;
+    }
+
+    // Ejecuta un cálculo inicial automático al abrir la app
+    window.addEventListener("DOMContentLoaded", actualizarInterfaz);
+  </script>
+</body>
+</html>
